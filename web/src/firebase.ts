@@ -29,7 +29,7 @@ if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
   db = getDatabase(app);
-  functions = getFunctions(app, 'asia-southeast1');
+  functions = getFunctions(app, 'asia-southeast2');
 }
 
 export { app, auth, db, functions };

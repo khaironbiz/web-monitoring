@@ -1,17 +1,20 @@
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const nodemailer = require("nodemailer");
+const crypto = require("crypto");
 
 admin.initializeApp();
 
 const telegramToken = defineSecret("TELEGRAM_BOT_TOKEN");
-const smtpPass = defineSecret("SMTP_PASS");
 const REQUEST_TIMEOUT_MS = 10_000;
+const BACKUP_TIMEOUT_MS = 30_000;
 const TIMEZONE = "Asia/Jakarta";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_RTDB_KEY_REGEX = /^[^.#$/[\]\s]+$/;
 
 /**
  * Format timestamp (ms) ke tanggal YYYY-MM-DD berdasarkan zona waktu WIB (Asia/Jakarta).
@@ -263,8 +266,8 @@ exports.checkWebsites = onSchedule(
   {
     schedule: "every 10 minutes",
     timeZone: TIMEZONE,
-    region: "asia-southeast1",
-    secrets: [telegramToken, smtpPass],
+    region: "asia-southeast2",
+    secrets: [telegramToken],
     timeoutSeconds: 120,
     memory: "256MiB",
   },
@@ -308,7 +311,7 @@ exports.checkWebsites = onSchedule(
     const botToken = telegramToken.value();
     const defaultGroupChatId = (process.env.DEFAULT_GROUP_CHAT_ID || "").trim();
 
-    const mailTransporter = createMailTransporter(smtpPass.value());
+    const mailTransporter = createMailTransporter(process.env.SMTP_PASS || "");
     const smtpFrom =
       (process.env.SMTP_FROM || "").trim() ||
       (process.env.SMTP_USER || "").trim();
@@ -449,7 +452,7 @@ exports.checkWebsites = onSchedule(
  */
 exports.testWebsiteUrl = onCall(
   {
-    region: "asia-southeast1",
+    region: "asia-southeast2",
     timeoutSeconds: 20,
     memory: "128MiB",
   },
@@ -468,5 +471,303 @@ exports.testWebsiteUrl = onCall(
       ...result,
       checkedAt: Date.now(),
     };
+  }
+);
+
+/**
+ * Mengirim 1 batch arsip log ke endpoint eksternal (shared hosting / staging) via HTTP POST JSON.
+ * Mengembalikan true hanya jika endpoint membalas HTTP 2xx.
+ */
+async function postArchiveBatch(webhookUrl, webhookToken, payload) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), BACKUP_TIMEOUT_MS);
+
+  try {
+    const headers = {
+      "Content-Type": "application/json",
+      "User-Agent": "PulseWatch-Archive-Worker/1.0",
+    };
+
+    if (webhookToken) {
+      headers["X-Backup-Token"] = webhookToken;
+      headers.Authorization = `Bearer ${webhookToken}`;
+    }
+
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      logger.error(
+        `Gagal kirim arsip ke ${webhookUrl} (webId=${payload.website.id}): HTTP ${response.status} ${body.slice(0, 300)}`
+      );
+      return false;
+    }
+
+    return true;
+  } catch (err) {
+    const isTimeout = err && err.name === "AbortError";
+    logger.error(
+      `Error saat kirim arsip (webId=${payload.website.id}): ${
+        isTimeout ? `Timeout setelah ${BACKUP_TIMEOUT_MS / 1000} detik` : err?.message || err
+      }`
+    );
+    return false;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Membandingkan token rahasia secara aman terhadap timing attack.
+ * @param {string} provided
+ * @param {string} expected
+ * @returns {boolean}
+ */
+function isTokenMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Scheduled Function: Mengirimkan log yang lebih tua dari LOG_RETENTION_DAYS (default 365 hari)
+ * ke endpoint eksternal (BACKUP_WEBHOOK_URL) untuk diproses lewat queue.
+ * Data TIDAK langsung dihapus di sini — penghapusan dilakukan saat queue worker memanggil
+ * webhook `confirmArchiveDelete` setelah data berhasil disimpan di DB tujuan.
+ * Berjalan otomatis setiap hari pukul 02:00 WIB (hanya mengirim jika ada data > 1 tahun).
+ */
+exports.archiveOldLogs = onSchedule(
+  {
+    schedule: "0 2 * * *",
+    timeZone: TIMEZONE,
+    region: "asia-southeast2",
+    timeoutSeconds: 300,
+    memory: "256MiB",
+  },
+  async () => {
+    const webhookUrl = (process.env.BACKUP_WEBHOOK_URL || "").trim();
+    if (!webhookUrl) {
+      logger.info("BACKUP_WEBHOOK_URL belum dikonfigurasi. Arsip log otomatis dilewati.");
+      return;
+    }
+
+    const webhookToken = (process.env.BACKUP_WEBHOOK_TOKEN || "").trim();
+    const parsedRetention = Number.parseInt(process.env.LOG_RETENTION_DAYS || "365", 10);
+    const retentionDays = Number.isFinite(parsedRetention) && parsedRetention > 0 ? parsedRetention : 365;
+    const parsedBatchDays = Number.parseInt(process.env.BACKUP_BATCH_DAYS || "30", 10);
+    const batchDays = Number.isFinite(parsedBatchDays) && parsedBatchDays > 0 ? parsedBatchDays : 30;
+
+    const archivedAt = Date.now();
+    const cutoffMs = archivedAt - retentionDays * 24 * 60 * 60 * 1000;
+    const cutoffDate = formatDateWIB(cutoffMs);
+
+    const db = admin.database();
+    const websitesSnap = await db.ref("websites").once("value");
+    const websitesMap = websitesSnap.val() || {};
+    const websiteEntries = Object.entries(websitesMap);
+
+    if (websiteEntries.length === 0) {
+      logger.info("Tidak ada data website untuk diperiksa arsip log-nya.");
+      return;
+    }
+
+    let totalDaysQueued = 0;
+    let totalBatchesSent = 0;
+    let totalBatchesFailed = 0;
+
+    for (const [webId, site] of websiteEntries) {
+      // Ambil hanya tanggal log yang lebih lama dari cutoffDate (hemat bandwidth RTDB)
+      const oldLogsSnap = await db
+        .ref(`logs/${webId}`)
+        .orderByKey()
+        .endBefore(cutoffDate)
+        .once("value");
+
+      const oldLogsByDate = oldLogsSnap.val();
+      if (!oldLogsByDate || typeof oldLogsByDate !== "object") {
+        continue;
+      }
+
+      const sortedDates = Object.keys(oldLogsByDate).sort();
+      if (sortedDates.length === 0) {
+        continue;
+      }
+
+      // Kirim dalam batch kecil (default 30 hari/request) ke endpoint queue
+      for (let i = 0; i < sortedDates.length; i += batchDays) {
+        const chunkDates = sortedDates.slice(i, i + batchDays);
+        const chunkLogs = {};
+        for (const dateKey of chunkDates) {
+          chunkLogs[dateKey] = oldLogsByDate[dateKey];
+        }
+
+        const payload = {
+          source: "pulsewatch-firebase",
+          archivedAt,
+          cutoffDate,
+          retentionDays,
+          website: {
+            id: webId,
+            name: site?.name || "",
+            url: site?.url || "",
+            ownerId: site?.ownerId || "",
+          },
+          dates: chunkDates,
+          logs: chunkLogs,
+        };
+
+        const success = await postArchiveBatch(webhookUrl, webhookToken, payload);
+        if (!success) {
+          totalBatchesFailed += 1;
+          continue;
+        }
+
+        totalBatchesSent += 1;
+        totalDaysQueued += chunkDates.length;
+      }
+    }
+
+    logger.info(
+      `Pengiriman arsip ke queue selesai (cutoff < ${cutoffDate}): ${totalDaysQueued} hari log dikirim ` +
+        `(${totalBatchesSent} batch sukses, ${totalBatchesFailed} batch gagal). ` +
+        `Menunggu konfirmasi webhook confirmArchiveDelete untuk penghapusan di RTDB.`
+    );
+  }
+);
+
+/**
+ * Webhook HTTPS (POST): Dipanggil oleh queue worker di server tujuan SETELAH data arsip
+ * berhasil disimpan ke DB tujuan, untuk menghapus log terkait dari Firebase RTDB.
+ *
+ * Auth header: `X-Backup-Token: <BACKUP_WEBHOOK_TOKEN>` atau `Authorization: Bearer <BACKUP_WEBHOOK_TOKEN>`
+ *
+ * Body JSON (format tunggal atau batch):
+ * - Tunggal: { "websiteId": "-Nxyz", "dates": ["2025-11-01", "2025-11-02"] }
+ *   (juga menerima { "website": { "id": "-Nxyz" }, "dates": [...] })
+ * - Batch:   { "items": [{ "websiteId": "-Nxyz", "dates": ["2025-11-01"] }] }
+ */
+exports.confirmArchiveDelete = onRequest(
+  {
+    region: "asia-southeast2",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+  },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ ok: false, error: "Method Not Allowed. Gunakan POST." });
+      return;
+    }
+
+    const expectedToken = (process.env.BACKUP_WEBHOOK_TOKEN || "").trim();
+    if (!expectedToken) {
+      logger.error("confirmArchiveDelete dipanggil tetapi BACKUP_WEBHOOK_TOKEN belum dikonfigurasi.");
+      res.status(503).json({
+        ok: false,
+        error: "Webhook belum aktif: BACKUP_WEBHOOK_TOKEN belum dikonfigurasi di server.",
+      });
+      return;
+    }
+
+    const headerToken = String(req.get("x-backup-token") || "").trim();
+    const authHeader = String(req.get("authorization") || "").trim();
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    const providedToken = headerToken || bearerToken;
+
+    if (!isTokenMatch(providedToken, expectedToken)) {
+      res.status(401).json({ ok: false, error: "Unauthorized: token tidak valid." });
+      return;
+    }
+
+    const body = req.body && typeof req.body === "object" ? req.body : null;
+    if (!body) {
+      res.status(400).json({ ok: false, error: "Body JSON tidak valid." });
+      return;
+    }
+
+    // Normalisasi format tunggal maupun batch (items)
+    const rawItems = Array.isArray(body.items) ? body.items : [body];
+    if (rawItems.length === 0) {
+      res.status(400).json({ ok: false, error: "Daftar item yang akan dihapus kosong." });
+      return;
+    }
+
+    const parsedRetention = Number.parseInt(process.env.LOG_RETENTION_DAYS || "365", 10);
+    const retentionDays = Number.isFinite(parsedRetention) && parsedRetention > 0 ? parsedRetention : 365;
+    const cutoffDate = formatDateWIB(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+
+    const deleteUpdates = {};
+    const deletedMap = new Map();
+    const skipped = [];
+
+    for (const item of rawItems) {
+      const websiteId = String(item?.websiteId || item?.website?.id || "").trim();
+      const dates = Array.isArray(item?.dates) ? item.dates : [];
+
+      if (!websiteId || !SAFE_RTDB_KEY_REGEX.test(websiteId)) {
+        skipped.push({ websiteId, reason: "websiteId tidak valid" });
+        continue;
+      }
+
+      if (dates.length === 0) {
+        skipped.push({ websiteId, reason: "dates kosong atau bukan array" });
+        continue;
+      }
+
+      for (const rawDate of dates) {
+        const dateKey = String(rawDate || "").trim();
+        if (!DATE_KEY_REGEX.test(dateKey)) {
+          skipped.push({ websiteId, date: dateKey, reason: "Format tanggal harus YYYY-MM-DD" });
+          continue;
+        }
+
+        // Guardrail keamanan: cegah penghapusan log baru (< retentionDays) akibat bug di worker
+        if (dateKey >= cutoffDate) {
+          skipped.push({
+            websiteId,
+            date: dateKey,
+            reason: `Tanggal >= cutoffDate (${cutoffDate}), tidak dihapus demi keamanan`,
+          });
+          continue;
+        }
+
+        deleteUpdates[`logs/${websiteId}/${dateKey}`] = null;
+        if (!deletedMap.has(websiteId)) {
+          deletedMap.set(websiteId, new Set());
+        }
+        deletedMap.get(websiteId).add(dateKey);
+      }
+    }
+
+    const totalKeysToDelete = Object.keys(deleteUpdates).length;
+    if (totalKeysToDelete > 0) {
+      await admin.database().ref().update(deleteUpdates);
+    }
+
+    const deleted = Array.from(deletedMap.entries()).map(([websiteId, dateSet]) => ({
+      websiteId,
+      dates: Array.from(dateSet).sort(),
+    }));
+
+    logger.info(
+      `confirmArchiveDelete: ${totalKeysToDelete} hari log dihapus dari RTDB, ${skipped.length} dilewati.`
+    );
+
+    res.status(200).json({
+      ok: true,
+      cutoffDate,
+      deletedCount: totalKeysToDelete,
+      skippedCount: skipped.length,
+      deleted,
+      skipped,
+    });
   }
 );

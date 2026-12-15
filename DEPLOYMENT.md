@@ -108,15 +108,14 @@ VITE_FIREBASE_APP_ID=1:1234567890:web:abcdef123456
    ```
    Lalu isi variabel yang dibutuhkan di `functions/.env`:
    - *(Opsional)* `DEFAULT_GROUP_CHAT_ID=-1001234567890` untuk grup Telegram pusat.
-   - **Backup Email (SMTP):** isi `SMTP_HOST` (misal `smtp.gmail.com`), `SMTP_PORT` (`465`), `SMTP_USER`, `SMTP_FROM`, dan *(opsional)* `DEFAULT_ALERT_EMAIL` (bisa dipisah koma). Selain `DEFAULT_ALERT_EMAIL`, email milik PIC pada menu **Pemilik Website** juga otomatis menerima backup notifikasi.
+   - **Backup Email (SMTP):** isi `SMTP_HOST` (misal `smtp.gmail.com`), `SMTP_PORT` (`465`), `SMTP_USER`, `SMTP_PASS` (untuk Gmail gunakan **App Password** 16 karakter dari [Google Account → App Passwords](https://myaccount.google.com/apppasswords)), `SMTP_FROM`, dan *(opsional)* `DEFAULT_ALERT_EMAIL` (bisa dipisah koma). Selain `DEFAULT_ALERT_EMAIL`, email milik PIC pada menu **Pemilik Website** juga otomatis menerima backup notifikasi.
+   - *(Opsional)* **Arsip Log Otomatis (`> 1 tahun`) ke Shared Hosting (Berbasis Queue):** isi `BACKUP_WEBHOOK_URL`, `BACKUP_WEBHOOK_TOKEN` *(wajib untuk keamanan webhook hapus)*, `LOG_RETENTION_DAYS` (default `365`), dan `BACKUP_BATCH_DAYS` (default `30`). Cloud Function `archiveOldLogs` berjalan setiap hari jam 02:00 WIB untuk mengirim log `> 1 tahun` ke endpoint queue Anda, lalu queue worker memanggil webhook `confirmArchiveDelete` (dengan header `X-Backup-Token`) setelah data tersimpan di DB tujuan agar log terkait dihapus dari Firebase RTDB.
 
-2. Simpan **Telegram Bot Token** dan **SMTP Password** secara aman ke Firebase Secret Manager:
+2. Simpan **Telegram Bot Token** secara aman ke Firebase Secret Manager:
    ```bash
    firebase functions:secrets:set TELEGRAM_BOT_TOKEN
-   firebase functions:secrets:set SMTP_PASS
    ```
-   - Untuk `TELEGRAM_BOT_TOKEN`: tempel token dari `@BotFather`.
-   - Untuk `SMTP_PASS`: jika memakai Gmail, aktifkan *2-Step Verification* di akun Google lalu buat **App Password** (16 karakter) di [Google Account → App Passwords](https://myaccount.google.com/apppasswords).
+   Tempel token dari `@BotFather` saat diminta, lalu tekan **Enter**.
 
 ---
 
@@ -160,7 +159,7 @@ Setelah selesai, terminal akan menampilkan **Hosting URL** aplikasi Anda (contoh
    - Buka menu **Master Website** → tambahkan 1 website aktif (misalnya `https://google.com`), lalu klik tombol **Test URL** untuk memastikan Cloud Function `testWebsiteUrl` berjalan normal.
 3. **Uji Jadwal Otomatis (Tanpa Menunggu 10 Menit):**
    - Buka [Google Cloud Scheduler Console](https://console.cloud.google.com/cloudscheduler) pada proyek Firebase Anda.
-   - Cari job **`firebase-schedule-checkWebsites-asia-southeast1`**.
+   - Cari job **`firebase-schedule-checkWebsites-asia-southeast2`**.
    - Klik ikon titik tiga (`⋮`) → pilih **Force run**.
    - Kembali ke menu **Dashboard** — status website, HTTP code, *response time*, dan waktu cek WIB akan langsung muncul secara *real-time*.
 4. **Uji Notifikasi Telegram:**
@@ -175,6 +174,6 @@ Setelah selesai, terminal akan menampilkan **Hosting URL** aplikasi Anda (contoh
 | :--- | :--- |
 | Error `Blaze plan required` saat deploy functions | Proyek masih di paket Spark. Upgrade ke paket Blaze di Firebase Console. |
 | Notifikasi Telegram tidak masuk | Pastikan `TELEGRAM_BOT_TOKEN` sudah di-set via `firebase functions:secrets:set`, `DEFAULT_GROUP_CHAT_ID` / `telegramChatId` pemilik benar, dan penerima sudah menekan **Start** pada bot. Cek detail log dengan `firebase functions:log`. |
-| Tombol **Test URL** gagal | Pastikan `firebase deploy --only functions` sudah berhasil dan region function tetap `asia-southeast1`. |
+| Tombol **Test URL** gagal | Pastikan `firebase deploy --only functions` sudah berhasil dan region function tetap `asia-southeast2` (Jakarta). |
 | Halaman blank / error konfigurasi | Periksa kembali isi `web/.env`, pastikan tidak ada spasi ekstra, lalu jalankan ulang `npm run build` di folder `web/` sebelum `firebase deploy --only hosting`. |
 | Melihat log eksekusi Cloud Functions | Jalankan `firebase functions:log --only checkWebsites` dari root proyek. |
