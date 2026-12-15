@@ -102,17 +102,21 @@ VITE_FIREBASE_APP_ID=1:1234567890:web:abcdef123456
 ```
 
 ### C. Konfigurasi Environment & Secret Backend (`functions/`)
-1. *(Opsional)* Jika ingin semua notifikasi juga terkirim ke 1 grup Telegram pusat, salin `functions/.env.example` menjadi `functions/.env`:
+1. Salin `functions/.env.example` menjadi `functions/.env`:
    ```bash
    copy functions\.env.example functions\.env
    ```
-   Lalu isi `DEFAULT_GROUP_CHAT_ID=-1001234567890` di dalam `functions/.env`.
+   Lalu isi variabel yang dibutuhkan di `functions/.env`:
+   - *(Opsional)* `DEFAULT_GROUP_CHAT_ID=-1001234567890` untuk grup Telegram pusat.
+   - **Backup Email (SMTP):** isi `SMTP_HOST` (misal `smtp.gmail.com`), `SMTP_PORT` (`465`), `SMTP_USER`, `SMTP_FROM`, dan *(opsional)* `DEFAULT_ALERT_EMAIL` (bisa dipisah koma). Selain `DEFAULT_ALERT_EMAIL`, email milik PIC pada menu **Pemilik Website** juga otomatis menerima backup notifikasi.
 
-2. Simpan **Telegram Bot Token** secara aman ke Firebase Secret Manager:
+2. Simpan **Telegram Bot Token** dan **SMTP Password** secara aman ke Firebase Secret Manager:
    ```bash
    firebase functions:secrets:set TELEGRAM_BOT_TOKEN
+   firebase functions:secrets:set SMTP_PASS
    ```
-   Tempel token dari `@BotFather` saat diminta, lalu tekan **Enter**.
+   - Untuk `TELEGRAM_BOT_TOKEN`: tempel token dari `@BotFather`.
+   - Untuk `SMTP_PASS`: jika memakai Gmail, aktifkan *2-Step Verification* di akun Google lalu buat **App Password** (16 karakter) di [Google Account → App Passwords](https://myaccount.google.com/apppasswords).
 
 ---
 

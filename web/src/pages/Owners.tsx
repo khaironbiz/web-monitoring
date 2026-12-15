@@ -227,8 +227,9 @@ export function Owners() {
               Belum ada pemilik website
             </h3>
             <p className="mt-1 max-w-sm text-xs text-slate-500">
-              Tambahkan PIC atau penanggung jawab website lengkap dengan Telegram Chat ID
-              agar notifikasi gangguan dikirim ke orang yang tepat.
+              Tambahkan PIC atau penanggung jawab website lengkap dengan Email &amp; Telegram
+              Chat ID agar notifikasi gangguan (Telegram &amp; backup Email) dikirim ke orang
+              yang tepat.
             </p>
             <button
               type="button"
@@ -343,7 +344,7 @@ export function Owners() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingOwner ? 'Edit Data Pemilik' : 'Tambah Pemilik Website'}
-        description="Lengkapi informasi PIC penanggung jawab untuk kebutuhan kontak & notifikasi Telegram."
+        description="Lengkapi informasi PIC penanggung jawab untuk kebutuhan kontak & notifikasi Telegram/Email."
       >
         <form onSubmit={handleSave} className="space-y-4">
           {formError && (
@@ -382,7 +383,7 @@ export function Owners() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Email
+                Email <span className="text-slate-400 font-normal">(Backup Notif)</span>
               </label>
               <input
                 type="email"
