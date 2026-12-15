@@ -1,0 +1,14 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+    "websites": {
+      ".indexOn": ["ownerId", "active"]
+    },
+    "logs": {
+      "$webId": {
+        ".indexOn": [".key"]
+      }
+    }
+  }
+}

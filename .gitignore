@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+web/node_modules/
+functions/node_modules/
+
+# Builds
+web/dist/
+web/dist-ssr/
+
+# Environment
+.env
+.env.local
+.env.*.local
+web/.env
+web/.env.local
+functions/.env
+functions/.env.local
+
+# Firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+ui-debug.log
+database-debug.log
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
