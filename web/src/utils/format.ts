@@ -34,6 +34,17 @@ export function formatRelativeTime(timestampMs?: number | null): string {
 }
 
 /**
+ * Mengembalikan tahun saat ini (zona waktu WIB)
+ */
+export function getCurrentYearWIB(): number {
+  const yearStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: WIB_TIMEZONE,
+    year: 'numeric',
+  }).format(new Date());
+  return Number(yearStr);
+}
+
+/**
  * Mengembalikan tanggal hari ini format YYYY-MM-DD (zona waktu WIB)
  */
 export function getTodayWIB(): string {

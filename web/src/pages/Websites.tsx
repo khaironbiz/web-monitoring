@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { onValue, push, ref, remove, set, update } from 'firebase/database';
 import { httpsCallable } from 'firebase/functions';
 import {
+  CalendarRange,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -440,6 +441,13 @@ export function Websites() {
                             )}
                             <span className="hidden xl:inline">Test</span>
                           </button>
+                          <Link
+                            to={`/reports/annual?websiteId=${site.id}`}
+                            className="rounded-lg p-2 text-slate-500 hover:bg-violet-50 hover:text-violet-600 transition-colors"
+                            title="Lihat laporan tahunan"
+                          >
+                            <CalendarRange className="h-4 w-4" />
+                          </Link>
                           <button
                             type="button"
                             onClick={() => openEditModal(site)}

@@ -53,6 +53,15 @@ export interface WebsiteReportRow {
   avgResponseTimeMs: number | null;
 }
 
+export interface MonthlyReportRow {
+  monthIndex: number;
+  monthName: string;
+  upCount: number;
+  downCount: number;
+  totalChecks: number;
+  uptimePercent: number | null;
+}
+
 export interface TestUrlResult {
   isUp: boolean;
   httpCode: number | null;

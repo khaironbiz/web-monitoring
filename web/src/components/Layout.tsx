@@ -4,22 +4,27 @@ import { onValue, ref } from 'firebase/database';
 import {
   Activity,
   BarChart3,
+  CalendarRange,
   Globe,
   LogOut,
   Menu,
+  Moon,
   Radio,
+  Sun,
   Users,
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import type { CurrentStatus, Website } from '../types';
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: Activity, end: true },
   { to: '/websites', label: 'Master Website', icon: Globe, end: false },
   { to: '/owners', label: 'Pemilik Website', icon: Users, end: false },
-  { to: '/reports', label: 'Laporan Uptime', icon: BarChart3, end: false },
+  { to: '/reports', label: 'Laporan Uptime', icon: BarChart3, end: true },
+  { to: '/reports/annual', label: 'Laporan Tahunan', icon: CalendarRange, end: false },
 ];
 
 const pageTitles: Record<string, { title: string; subtitle: string }> = {
@@ -39,10 +44,15 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
     title: 'Laporan Uptime',
     subtitle: 'Analisis SLA, estimasi downtime, dan ekspor laporan CSV',
   },
+  '/reports/annual': {
+    title: 'Laporan Tahunan',
+    subtitle: 'Rekap bulanan (Januari s/d Desember) per website berdasarkan tahun',
+  },
 };
 
 export function Layout() {
   const { user, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -88,7 +98,7 @@ export function Layout() {
   const currentMeta = pageTitles[location.pathname] ?? pageTitles['/'];
 
   const SidebarContent = () => (
-    <div className="flex h-full flex-col bg-slate-950 text-slate-300">
+    <div className="flex h-full flex-col bg-slate-950 text-slate-300 dark:border-r dark:border-slate-800/80">
       {/* Brand */}
       <div className="flex h-16 items-center gap-3 px-5 border-b border-white/10">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
@@ -238,11 +248,30 @@ export function Layout() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
               <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
               Interval Cek: 10 Menit
             </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={isDark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-indigo-600" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
           </div>
         </header>
 

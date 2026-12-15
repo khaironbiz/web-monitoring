@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   endAt,
   get,
@@ -12,6 +13,7 @@ import {
   Activity,
   BarChart3,
   Calendar,
+  CalendarRange,
   Clock,
   Download,
   ExternalLink,
@@ -466,7 +468,17 @@ export function Reports() {
                     className="hover:bg-slate-50/80 transition-colors"
                   >
                     <td className="py-4 pl-6 pr-3">
-                      <p className="font-semibold text-slate-900">{row.websiteName}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-slate-900">{row.websiteName}</p>
+                        <Link
+                          to={`/reports/annual?websiteId=${row.websiteId}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+                          title="Lihat laporan tahunan website ini"
+                        >
+                          <CalendarRange className="h-3 w-3" />
+                          Tahunan
+                        </Link>
+                      </div>
                       <a
                         href={row.url}
                         target="_blank"

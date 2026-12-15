@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { AlertCircle, ArrowRight, Lock, Mail, Radio, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Lock, Mail, Moon, Radio, ShieldCheck, Sun } from 'lucide-react';
 import { auth, isFirebaseConfigured } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 export function Login() {
   const { user, loading } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -69,7 +71,7 @@ export function Login() {
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50">
       {/* Left Brand Panel */}
-      <div className="hidden lg:flex relative flex-col justify-between bg-slate-950 p-12 text-white overflow-hidden">
+      <div className="hidden lg:flex relative flex-col justify-between bg-slate-950 p-12 text-white overflow-hidden dark:border-r dark:border-slate-800/80">
         <div
           className="pointer-events-none absolute inset-0 opacity-30"
           style={{
@@ -125,7 +127,26 @@ export function Login() {
       </div>
 
       {/* Right Login Form */}
-      <div className="flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16">
+      <div className="relative flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+          title={isDark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
+          className="absolute right-6 top-6 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+        >
+          {isDark ? (
+            <>
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
+              <span>Light</span>
+            </>
+          ) : (
+            <>
+              <Moon className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Dark</span>
+            </>
+          )}
+        </button>
         <div className="mx-auto w-full max-w-md">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md">
