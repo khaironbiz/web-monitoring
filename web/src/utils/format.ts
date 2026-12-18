@@ -1,4 +1,12 @@
 const WIB_TIMEZONE = 'Asia/Jakarta';
+const WIB_DATE_HOUR_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: WIB_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
 
 /**
  * Format timestamp (ms) ke tanggal & waktu WIB (contoh: 15 Des 2026, 09:30:12 WIB)
@@ -54,6 +62,21 @@ export function getTodayWIB(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+export function getDateAndHourWIB(timestampMs: number): {
+  dateKey: string;
+  hour: number;
+} {
+  const parts = WIB_DATE_HOUR_FORMATTER.formatToParts(new Date(timestampMs));
+  const values: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') values[part.type] = part.value;
+  }
+  return {
+    dateKey: `${values.year}-${values.month}-${values.day}`,
+    hour: Number(values.hour),
+  };
 }
 
 /**

@@ -3,21 +3,28 @@ import { endAt, get, onValue, orderByKey, query, ref, startAt } from 'firebase/d
 import { CalendarRange, Download, RefreshCw } from 'lucide-react';
 import { db } from '../firebase';
 import { useToast } from '../context/ToastContext';
-import { downloadCsv, formatResponseTime, getCurrentYearWIB, getTodayWIB } from '../utils/format';
+import {
+  downloadCsv,
+  formatResponseTime,
+  getCurrentYearWIB,
+  getDateAndHourWIB,
+  getTodayWIB,
+} from '../utils/format';
 import type { Website, WebsiteLogsByDate } from '../types';
 
-interface DailyMetric {
+interface PeriodMetric {
   totalChecks: number;
   upChecks: number;
-  responseTimeMs: number | null;
-  uptimePercent: number | null;
+  downChecks: number;
+  responseSamples: number;
+  responseTimeSum: number;
 }
 
 interface MonthlyWebsiteRow {
   websiteId: string;
   websiteName: string;
   url: string;
-  days: Record<number, DailyMetric>;
+  periods: PeriodMetric[];
   totalChecks: number;
   upChecks: number;
   responseSamples: number;
@@ -38,6 +45,36 @@ const MONTH_NAMES = [
   'November',
   'Desember',
 ];
+
+const HOURS_PER_PERIOD = 4;
+const PERIODS_PER_DAY = 24 / HOURS_PER_PERIOD;
+
+function createEmptyPeriod(): PeriodMetric {
+  return {
+    totalChecks: 0,
+    upChecks: 0,
+    downChecks: 0,
+    responseSamples: 0,
+    responseTimeSum: 0,
+  };
+}
+
+function getPeriodColor(period: PeriodMetric): string {
+  if (period.totalChecks === 0) return 'bg-slate-200';
+  if (period.upChecks === period.totalChecks) return 'bg-emerald-500';
+  if (period.downChecks === period.totalChecks) return 'bg-rose-500';
+  return 'bg-orange-400';
+}
+
+function getUptimePercent(period: PeriodMetric): number | null {
+  if (period.totalChecks === 0) return null;
+  return Number(((period.upChecks / period.totalChecks) * 100).toFixed(2));
+}
+
+function getAverageResponseTime(period: PeriodMetric): number | null {
+  if (period.responseSamples === 0) return null;
+  return Math.round(period.responseTimeSum / period.responseSamples);
+}
 
 export function MonthlyReport() {
   const { showToast } = useToast();
@@ -103,52 +140,53 @@ export function MonthlyReport() {
           );
           const snap = await get(logsQuery);
           const logsByDate = (snap.val() || {}) as WebsiteLogsByDate;
-          const days: Record<number, DailyMetric> = {};
+          const periods = Array.from(
+            { length: dayCount * PERIODS_PER_DAY },
+            createEmptyPeriod
+          );
           let totalChecks = 0;
           let upChecks = 0;
           let responseSamples = 0;
           let responseTimeSum = 0;
 
-          for (const [dateKey, dailyLogs] of Object.entries(logsByDate)) {
+          for (const dailyLogs of Object.values(logsByDate)) {
             if (!dailyLogs || typeof dailyLogs !== 'object') continue;
-            const day = Number(dateKey.slice(-2));
-            if (!Number.isInteger(day) || day < 1 || day > dayCount) continue;
-
-            let dayChecks = 0;
-            let dayUpChecks = 0;
-            let dayResponseSamples = 0;
-            let dayResponseTimeSum = 0;
-            for (const entry of Object.values(dailyLogs)) {
+            for (const [timestampKey, entry] of Object.entries(dailyLogs)) {
               if (!entry || typeof entry !== 'object') continue;
-              dayChecks += 1;
-              if (entry.isUp) dayUpChecks += 1;
+              const timestamp = Number(timestampKey);
+              if (!Number.isFinite(timestamp)) continue;
+
+              const { dateKey, hour } = getDateAndHourWIB(timestamp);
+              const day = Number(dateKey.slice(-2));
+              if (day < 1 || day > dayCount || hour < 0 || hour > 23) continue;
+
+              const periodIndex =
+                (day - 1) * PERIODS_PER_DAY + Math.floor(hour / HOURS_PER_PERIOD);
+              const period = periods[periodIndex];
+              if (!period) continue;
+
+              period.totalChecks += 1;
+              totalChecks += 1;
+              if (entry.isUp) {
+                period.upChecks += 1;
+                upChecks += 1;
+              } else {
+                period.downChecks += 1;
+              }
               if (typeof entry.responseTimeMs === 'number' && entry.responseTimeMs >= 0) {
-                dayResponseSamples += 1;
-                dayResponseTimeSum += entry.responseTimeMs;
+                period.responseSamples += 1;
+                period.responseTimeSum += entry.responseTimeMs;
+                responseSamples += 1;
+                responseTimeSum += entry.responseTimeMs;
               }
             }
-
-            if (dayChecks === 0) continue;
-            totalChecks += dayChecks;
-            upChecks += dayUpChecks;
-            responseSamples += dayResponseSamples;
-            responseTimeSum += dayResponseTimeSum;
-            days[day] = {
-              totalChecks: dayChecks,
-              upChecks: dayUpChecks,
-              responseTimeMs:
-                dayResponseSamples > 0
-                  ? Math.round(dayResponseTimeSum / dayResponseSamples)
-                  : null,
-              uptimePercent: Number(((dayUpChecks / dayChecks) * 100).toFixed(2)),
-            };
           }
 
           return {
             websiteId: site.id,
             websiteName: site.name,
             url: site.url,
-            days,
+            periods,
             totalChecks,
             upChecks,
             responseSamples,
@@ -156,6 +194,7 @@ export function MonthlyReport() {
           };
         })
       );
+
       setRows(results);
     } catch {
       showToast('Gagal memuat data laporan bulanan dari database.', 'error');
@@ -181,8 +220,14 @@ export function MonthlyReport() {
       'Rata-rata Response Time Bulanan (ms)',
     ];
     for (let day = 1; day <= dayCount; day += 1) {
-      headers.push(`${day} Uptime (%)`, `${day} Rata-rata Response Time (ms)`);
+      for (let periodIndex = 0; periodIndex < PERIODS_PER_DAY; periodIndex += 1) {
+        const startHour = periodIndex * HOURS_PER_PERIOD;
+        const endHour = startHour + HOURS_PER_PERIOD;
+        const prefix = `${day} ${String(startHour).padStart(2, '0')}-${String(endHour).padStart(2, '0')}`;
+        headers.push(`${prefix} Uptime (%)`, `${prefix} Avg Response Time (ms)`);
+      }
     }
+
     const csvRows = rows.map((row) => {
       const monthlyUptime =
         row.totalChecks > 0
@@ -198,13 +243,10 @@ export function MonthlyReport() {
         monthlyUptime,
         monthlyResponse,
       ];
-      for (let day = 1; day <= dayCount; day += 1) {
-        const metric = row.days[day];
+      for (const period of row.periods) {
         values.push(
-          metric?.uptimePercent !== null && metric?.uptimePercent !== undefined
-            ? metric.uptimePercent.toFixed(2)
-            : '',
-          metric?.responseTimeMs ?? ''
+          getUptimePercent(period)?.toFixed(2) ?? '',
+          getAverageResponseTime(period) ?? ''
         );
       }
       return values;
@@ -222,7 +264,7 @@ export function MonthlyReport() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
             <CalendarRange className="h-4 w-4 text-indigo-500" />
-            <span>Uptime dan rata-rata response time harian per website</span>
+            <span>Enam bar per tanggal; setiap bar mewakili 4 jam</span>
           </div>
           <div className="flex gap-2">
             <button
@@ -231,7 +273,9 @@ export function MonthlyReport() {
               disabled={loadingReport}
               className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition-colors cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingReport ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingReport ? 'animate-spin' : ''}`}
+              />
               Muat Ulang
             </button>
             <button
@@ -288,101 +332,139 @@ export function MonthlyReport() {
             </select>
           </div>
         </div>
+
+        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-4">
+          {[
+            { color: 'bg-emerald-500', label: 'UP sepanjang 4 jam' },
+            { color: 'bg-rose-500', label: 'DOWN sepanjang 4 jam' },
+            { color: 'bg-orange-400', label: 'Campuran UP/DOWN' },
+            { color: 'bg-slate-200', label: 'Tidak ada data' },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="flex items-center gap-2 text-[11px] text-slate-600"
+            >
+              <span className={`h-3 w-3 rounded-sm ${item.color}`} />
+              {item.label}
+            </div>
+          ))}
+          <span className="text-[11px] text-slate-500">
+            Urutan bar per tanggal: 00–04, 04–08, 08–12, 12–16, 16–20, 20–24 WIB
+          </span>
+        </div>
       </div>
 
-      <div className="rounded-2xl bg-white shadow-xs ring-1 ring-slate-200/80 overflow-hidden">
-        {loadingReport || !metaReady ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
-            <p className="text-xs text-slate-500">Menghitung metrik bulanan...</p>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="py-16 text-center text-xs text-slate-500">
-            Belum ada website terdaftar untuk ditampilkan.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="sticky left-0 z-10 min-w-52 bg-slate-50 px-4 py-3.5">
-                    Website
-                  </th>
-                  {Array.from({ length: dayCount }, (_, index) => (
-                    <th key={index + 1} className="min-w-28 px-2 py-3.5 text-center">
-                      Tgl {index + 1}
-                    </th>
-                  ))}
-                  <th className="min-w-32 px-3 py-3.5 text-center">Rata-rata Bulanan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {rows.map((row) => {
-                  const monthlyUptime =
-                    row.totalChecks > 0
-                      ? Number(((row.upChecks / row.totalChecks) * 100).toFixed(2))
-                      : null;
-                  const monthlyResponse =
-                    row.responseSamples > 0
-                      ? Math.round(row.responseTimeSum / row.responseSamples)
-                      : null;
+      {!metaReady || loadingReport ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-white py-16 shadow-xs ring-1 ring-slate-200/80">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+          <p className="text-xs text-slate-500">Menghitung metrik bulanan...</p>
+        </div>
+      ) : websites.length === 0 ? (
+        <div className="rounded-2xl bg-white px-4 py-16 text-center text-xs text-slate-500 shadow-xs ring-1 ring-slate-200/80">
+          Belum ada website terdaftar untuk ditampilkan.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {rows.map((row) => {
+            const monthlyUptime =
+              row.totalChecks > 0
+                ? ((row.upChecks / row.totalChecks) * 100).toFixed(2)
+                : null;
+            const monthlyResponse =
+              row.responseSamples > 0
+                ? Math.round(row.responseTimeSum / row.responseSamples)
+                : null;
+            const chartMinWidth = Math.max(900, dayCount * 52);
 
-                  return (
-                    <tr key={row.websiteId} className="hover:bg-slate-50/80">
-                      <td className="sticky left-0 z-10 min-w-52 bg-white px-4 py-3">
-                        <p className="font-semibold text-slate-900">{row.websiteName}</p>
-                        <a
-                          href={row.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 block max-w-52 truncate font-mono text-[10px] text-indigo-600 hover:underline"
-                        >
-                          {row.url}
-                        </a>
-                      </td>
-                      {Array.from({ length: dayCount }, (_, index) => {
-                        const metric = row.days[index + 1];
+            return (
+              <section
+                key={row.websiteId}
+                className="rounded-2xl bg-white p-5 shadow-xs ring-1 ring-slate-200/80"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-sm font-semibold text-slate-900">
+                      {row.websiteName}
+                    </h2>
+                    <a
+                      href={row.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 block max-w-full truncate font-mono text-[11px] text-indigo-600 hover:underline"
+                    >
+                      {row.url}
+                    </a>
+                  </div>
+                  <p className="text-right text-xs font-medium text-slate-600 tabular-nums">
+                    {monthlyUptime === null
+                      ? 'Belum ada data'
+                      : `${monthlyUptime}% uptime`}
+                    <span className="mt-1 block text-[10px] font-normal text-slate-400">
+                      Rata-rata response time: {formatResponseTime(monthlyResponse)}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 p-3">
+                  <div style={{ minWidth: `${chartMinWidth}px` }}>
+                    <div
+                      className="grid gap-1"
+                      style={{
+                        gridTemplateColumns: `repeat(${dayCount}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {Array.from({ length: dayCount }, (_, dayIndex) => {
+                        const day = dayIndex + 1;
+                        const dateKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                         return (
-                          <td key={index + 1} className="px-2 py-3 text-center tabular-nums">
-                            {metric ? (
-                              <>
-                                <p className="font-semibold text-slate-800">
-                                  {metric.uptimePercent?.toFixed(2)}%
-                                </p>
-                                <p className="mt-1 text-[10px] text-slate-500">
-                                  {formatResponseTime(metric.responseTimeMs)}
-                                </p>
-                              </>
-                            ) : (
-                              <span className="text-slate-300">—</span>
-                            )}
-                          </td>
+                          <div key={dateKey} className="min-w-0">
+                            <p className="mb-2 text-center text-[10px] font-medium tabular-nums text-slate-500">
+                              {String(day).padStart(2, '0')}
+                            </p>
+                            <div className="grid grid-cols-6 gap-[2px]">
+                              {Array.from(
+                                { length: PERIODS_PER_DAY },
+                                (_, periodIndex) => {
+                                  const period = row.periods[
+                                    dayIndex * PERIODS_PER_DAY + periodIndex
+                                  ];
+                                  if (!period) return null;
+
+                                  const startHour = periodIndex * HOURS_PER_PERIOD;
+                                  const endHour = startHour + HOURS_PER_PERIOD;
+                                  const uptime = getUptimePercent(period);
+                                  const responseTime = getAverageResponseTime(period);
+                                  const details =
+                                    period.totalChecks > 0
+                                      ? `Uptime: ${uptime?.toFixed(2)}% · Rata-rata response time: ${formatResponseTime(responseTime)} · ${period.totalChecks} pengecekan (${period.upChecks} UP, ${period.downChecks} DOWN)`
+                                      : 'Belum ada data pengecekan';
+                                  const tooltip = `${day} ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}, ${String(startHour).padStart(2, '0')}.00–${String(endHour).padStart(2, '0')}.00 WIB · ${details}`;
+
+                                  return (
+                                    <button
+                                      key={periodIndex}
+                                      type="button"
+                                      title={tooltip}
+                                      aria-label={tooltip}
+                                      className={`h-8 min-w-0 cursor-help rounded-sm ${getPeriodColor(period)}`}
+                                    />
+                                  );
+                                }
+                              )}
+                            </div>
+                          </div>
                         );
                       })}
-                      <td className="px-3 py-3 text-center tabular-nums">
-                        {monthlyUptime !== null ? (
-                          <>
-                            <p className="font-semibold text-slate-800">
-                              {monthlyUptime.toFixed(2)}%
-                            </p>
-                            <p className="mt-1 text-[10px] text-slate-500">
-                              {formatResponseTime(monthlyResponse)}
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
       <p className="text-[11px] text-slate-500">
-        Tiap tanggal menampilkan uptime (%) dan rata-rata response time. Tanda — berarti belum ada pengecekan.
+        Arahkan kursor ke bar untuk melihat uptime dan rata-rata response time pada interval 4 jam tersebut.
       </p>
     </div>
   );

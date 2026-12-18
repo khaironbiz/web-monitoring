@@ -10,6 +10,7 @@ import { Websites } from './pages/Websites';
 import { Reports } from './pages/Reports';
 import { AnnualReport } from './pages/AnnualReport';
 import { MonthlyReport } from './pages/MonthlyReport';
+import { WeeklyReport } from './pages/WeeklyReport';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -50,6 +51,7 @@ export default function App() {
                 <Route path="websites" element={<Websites />} />
                 <Route path="owners" element={<Owners />} />
                 <Route path="reports" element={<Reports />} />
+                <Route path="reports/weekly" element={<WeeklyReport />} />
                 <Route path="reports/monthly" element={<MonthlyReport />} />
                 <Route path="reports/annual" element={<AnnualReport />} />
               </Route>
