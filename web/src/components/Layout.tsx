@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
+  Clock,
   Globe,
   LogOut,
   Menu,
@@ -26,6 +27,7 @@ const navItems = [
   { to: '/websites', label: 'Master Website', icon: Globe, end: false },
   { to: '/owners', label: 'Pemilik Website', icon: Users, end: false },
   { to: '/reports', label: 'Laporan Uptime', icon: BarChart3, end: true },
+  { to: '/reports/daily', label: 'Laporan Harian', icon: Clock, end: false },
   { to: '/reports/weekly', label: 'Laporan Mingguan', icon: CalendarDays, end: false },
   { to: '/reports/monthly', label: 'Laporan Bulanan', icon: Calendar, end: false },
   { to: '/reports/annual', label: 'Laporan Tahunan', icon: CalendarRange, end: false },
@@ -59,6 +61,10 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   '/reports/weekly': {
     title: 'Laporan Mingguan',
     subtitle: 'Riwayat uptime per jam untuk setiap website selama seminggu',
+  },
+  '/reports/daily': {
+    title: 'Laporan Harian',
+    subtitle: 'Riwayat uptime per 10 menit (144 bar) untuk setiap website dalam sehari',
   },
 };
 

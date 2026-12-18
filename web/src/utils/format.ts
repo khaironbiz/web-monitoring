@@ -5,6 +5,7 @@ const WIB_DATE_HOUR_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
+  minute: '2-digit',
   hourCycle: 'h23',
 });
 
@@ -68,6 +69,15 @@ export function getDateAndHourWIB(timestampMs: number): {
   dateKey: string;
   hour: number;
 } {
+  const { dateKey, hour } = getDateHourMinuteWIB(timestampMs);
+  return { dateKey, hour };
+}
+
+export function getDateHourMinuteWIB(timestampMs: number): {
+  dateKey: string;
+  hour: number;
+  minute: number;
+} {
   const parts = WIB_DATE_HOUR_FORMATTER.formatToParts(new Date(timestampMs));
   const values: Record<string, string> = {};
   for (const part of parts) {
@@ -76,6 +86,7 @@ export function getDateAndHourWIB(timestampMs: number): {
   return {
     dateKey: `${values.year}-${values.month}-${values.day}`,
     hour: Number(values.hour),
+    minute: Number(values.minute),
   };
 }
 
