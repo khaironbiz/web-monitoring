@@ -26,10 +26,11 @@ Buka [Firebase Console](https://console.firebase.google.com/) dan lakukan langka
    - *Wajib* karena Cloud Functions v2 (Scheduler) dan *outbound HTTP fetch* ke website eksternal hanya aktif di paket Blaze.
    - Paket Blaze tetap memiliki kuota gratis (*free tier*) bulanan yang sangat cukup untuk skala puluhan hingga ratusan website.
 
-### B. Aktifkan Firebase Authentication
+### B. Aktifkan Firebase Authentication & Daftarkan Admin
 1. Masuk ke menu **Build → Authentication → Get started**.
 2. Pada tab **Sign-in method**, aktifkan **Email/Password** lalu klik **Save**.
-3. Pindah ke tab **Users** → klik **Add user** untuk membuat akun admin pertama (email & password ini digunakan untuk login ke dashboard).
+3. Pindah ke tab **Users** → klik **Add user** untuk membuat akun admin pertama (email & password ini digunakan untuk login ke dashboard), lalu salin **User UID**-nya.
+4. Daftarkan UID admin tersebut ke node `/admins/<UID>: true` pada Realtime Database (via Firebase Console atau CLI: `firebase database:set /admins/<UID> --data "true" --force`) agar akun tersebut memiliki hak akses dashboard. Tanpa entri di `/admins`, akun yang login akan ditolak oleh Security Rules.
 
 ### C. Aktifkan Realtime Database (RTDB)
 1. Masuk ke menu **Build → Realtime Database → Create Database**.
@@ -52,7 +53,7 @@ Buka [Firebase Console](https://console.firebase.google.com/) dan lakukan langka
 | `messagingSenderId` | `VITE_FIREBASE_MESSAGING_SENDER_ID` |
 | `appId` | `VITE_FIREBASE_APP_ID` |
 
-> **Tips Uji Lokal (sebelum `firebase deploy`):** Jika ingin langsung mencoba dashboard di `localhost:5173` sebelum men-deploy `database.rules.json`, buka **Realtime Database → Rules** di Firebase Console, ubah `.read` dan `.write` menjadi `"auth != null"`, lalu klik **Publish**.
+> **Tips Uji Lokal (sebelum `firebase deploy`):** Jalankan `firebase deploy --only database` dan pastikan UID admin sudah terdaftar di `/admins/<UID>: true`. Jangan gunakan `.read: "auth != null"` / `.write: "auth != null"` di root database karena akan memicu peringatan keamanan Firebase.
 
 ---
 
