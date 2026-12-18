@@ -4,6 +4,7 @@ import { onValue, ref } from 'firebase/database';
 import {
   Activity,
   BarChart3,
+  Calendar,
   CalendarRange,
   Globe,
   LogOut,
@@ -24,6 +25,7 @@ const navItems = [
   { to: '/websites', label: 'Master Website', icon: Globe, end: false },
   { to: '/owners', label: 'Pemilik Website', icon: Users, end: false },
   { to: '/reports', label: 'Laporan Uptime', icon: BarChart3, end: true },
+  { to: '/reports/monthly', label: 'Laporan Bulanan', icon: Calendar, end: false },
   { to: '/reports/annual', label: 'Laporan Tahunan', icon: CalendarRange, end: false },
 ];
 
@@ -47,6 +49,10 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   '/reports/annual': {
     title: 'Laporan Tahunan',
     subtitle: 'Rekap bulanan (Januari s/d Desember) per website berdasarkan tahun',
+  },
+  '/reports/monthly': {
+    title: 'Laporan Bulanan',
+    subtitle: 'Rekap uptime dan rata-rata response time harian per website',
   },
 };
 
